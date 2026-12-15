@@ -155,12 +155,7 @@ label{display:block;font-weight:800;font-size:14px;margin-bottom:4px}
 <div class="card">
 <h2>Caps de colla</h2>
 <div id="capsList"></div>
-<p class="hint">Cada cap aparece aquí al entrar por primera vez con su cuenta de Google. Pásales el enlace y el código de la colla.</p>
-</div>
-<div class="card">
-<h2>Código de la colla</h2>
-<p style="margin:0 0 10px">Es la llave para entrar. Pásaselo solo a los caps.</p>
-<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b id="codTxt" style="font-size:20px;word-break:break-all"></b><button type="button" class="ghost" id="codCopiar" style="background:var(--bg)">Copiar</button><button type="button" class="del" id="codSalir">Salir de la colla</button></div>
+<p class="hint">Cada cap entra con su cuenta de Google y la primera vez elige quién es. Si alguien se equivoca de nombre, pulsa «Liberar» y que vuelva a entrar.</p>
 </div>
 </section>
 </main>
@@ -178,7 +173,7 @@ label{display:block;font-weight:800;font-size:14px;margin-bottom:4px}
 .acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between}
 .del{background:transparent;color:var(--bad)}
 .picks{display:grid;gap:8px;margin:10px 0}
-.picks button{background:var(--soft);color:var(--ink);text-align:start;font-size:18px;min-height:56px}
+.picks button{background:var(--soft);color:var(--ink);text-align:start;font-size:18px;min-height:56px}.picks button:disabled{opacity:.45;cursor:default}.picks small{font-weight:600;font-size:13px;color:var(--mute)}
 </style>
 <div class="ov hide" id="ovLogin" role="dialog" aria-modal="true" aria-labelledby="lT">
 <div class="sheet" style="text-align:center">
@@ -189,15 +184,13 @@ label{display:block;font-weight:800;font-size:14px;margin-bottom:4px}
 <p class="hint" id="gErr" aria-live="polite"></p>
 </div>
 </div>
-<div class="ov hide" id="ovCod" role="dialog" aria-modal="true" aria-labelledby="cT">
-<form class="sheet" id="fCod">
-<h2 id="cT">Entrar en la colla</h2>
-<p style="margin:0 0 12px">Escribe el código de la colla que te han pasado los caps. Se guarda en este móvil.</p>
-<label for="codIn">Código de la colla</label>
-<input id="codIn" autocomplete="off" autocapitalize="none" spellcheck="false" minlength="8" required>
-<p class="hint">Mínimo 8 caracteres. Si sois los primeros, inventad uno difícil (o pulsad «Generar») y pasadlo a los demás caps.</p>
-<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="save" type="submit">Entrar</button><button class="ghost" type="button" id="codGen">Generar código</button></div>
-</form>
+<div class="ov hide" id="ovPick" role="dialog" aria-modal="true" aria-labelledby="pT">
+<div class="sheet">
+<h2 id="pT">¿Quién eres?</h2>
+<p style="margin:0 0 6px">Elige tu nombre. Solo se hace la primera vez: tu cuenta de Google quedará unida a él.</p>
+<div class="picks" id="picks"></div>
+<p class="hint" id="pErr" aria-live="polite"></p>
+</div>
 </div>
 <div class="ov hide" id="ovQuien" role="dialog" aria-modal="true" aria-labelledby="qT">
 <div class="sheet">
@@ -243,7 +236,7 @@ const firebaseConfig = {
 /* =================================================================== */
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged,GoogleAuthProvider,signInWithPopup,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import {getFirestore,doc as fDoc,collection as fCol,setDoc,deleteDoc,onSnapshot as fSnap} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import {getFirestore,doc as fDoc,collection as fCol,setDoc,deleteDoc,getDoc,writeBatch,onSnapshot as fSnap} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 {
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -251,7 +244,8 @@ const eur=n=>(Math.round((+n||0)*100)/100).toLocaleString('es-ES',{minimumFracti
 const DEF={colla:'Sortiu del Mig',anyo:2028,precio:60,precioNino:30,tramos:[{anos:3,pct:10},{anos:5,pct:20}],tallas:['XS','S','M','L','XL','XXL','3XL'],tallasNino:['4','6','8','10','12','14']};
 let cfg=structuredClone(DEF),miembros=[],caps=[],db=null,quien=null,filtro='todos',q='',editId=null,capsReady=false,delArm=false;
 let user=null;
-const capNombre=()=>(caps.find(c=>c.id===quien)||{}).nombre||(user&&(user.displayName||user.email))||'';
+const CAPS=[{id:'patrick',nombre:'Patrick Castillo'},{id:'rebeca',nombre:'Rebeca Aguilar'},{id:'albert',nombre:'Albert Boix'},{id:'aleix',nombre:'Aleix Gallego'},{id:'eric',nombre:'Eric Romero'}];
+const capNombre=()=>(CAPS.find(c=>c.id===quien)||{}).nombre||'';
 const anos=m=>Math.max(0,(+cfg.anyo)-(+m.desde||+cfg.anyo));
 const dto=m=>{let p=0;for(const t of cfg.tramos||[])if(anos(m)>=+t.anos)p=Math.max(p,+t.pct||0);return Math.min(100,p)};
 const precio=m=>Math.round((m.nino?+cfg.precioNino:+cfg.precio)*(100-dto(m)))/100;
@@ -330,36 +324,40 @@ const lista=s=>s.split(',').map(x=>x.trim()).filter(Boolean);
 $('#fCfg').addEventListener('submit',async e=>{e.preventDefault();if(!db)return;
  const n={colla:$('#cColla').value.trim()||'Sortiu del Mig',anyo:+$('#cAnyo').value||2028,precio:+$('#cPrecio').value||0,precioNino:+$('#cNino').value||0,tramos:leerTramos().filter(t=>t.anos>0||t.pct>0).sort((a,b)=>a.anos-b.anos),tallas:lista($('#cTallas').value),tallasNino:lista($('#cTallasN').value),actualizadoPor:capNombre(),actualizado:Date.now()};
  try{await db.doc('config/main').set(n);$('#cfgOk').textContent='Guardado ✔'}catch(x){$('#cfgOk').textContent='No se ha podido guardar'}setTimeout(()=>$('#cfgOk').textContent='',2500)});
-function pintarCaps(){$('#capsList').innerHTML=caps.length?caps.map(c=>`<div class="capl"><span>${esc(c.nombre)}${c.id===quien?' <b>(tú)</b>':''}</span><button type="button" class="x" style="width:auto;padding:0 12px" data-id="${esc(c.id)}">Quitar</button></div>`).join(''):'<p class="hint">Aún no hay caps.</p>'}
-$('#capsList').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!db)return;if(b.dataset.arm!=='1'){b.dataset.arm='1';b.textContent='¿Seguro?';return}await db.doc('caps/'+b.dataset.id).delete()});
+function pintarCaps(){$('#capsList').innerHTML=CAPS.map(c=>{const t=caps.find(x=>x.id===c.id);return `<div class="capl"><span>${esc(c.nombre)}${c.id===quien?' <b>(tú)</b>':''}<br><small class="hint">${t?'Conectado':'Aún no ha entrado'}</small></span>${t&&c.id!==quien?`<button type="button" class="x" style="width:auto;padding:0 12px" data-id="${c.id}" data-uid="${esc(t.uid)}">Liberar</button>`:''}</div>`}).join('')}
+$('#capsList').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!fs)return;if(b.dataset.arm!=='1'){b.dataset.arm='1';b.textContent='¿Seguro?';return}
+ try{const bt=writeBatch(fs);bt.delete(fDoc(fs,BASE+'caps/'+b.dataset.id));if(b.dataset.uid)bt.delete(fDoc(fs,BASE+'uids/'+b.dataset.uid));await bt.commit()}catch(x){b.textContent='Error'}});
 
 /* Datos */
 pintarAjustes();pintarTodo();
 const sid=d=>d.id||(d.ref&&d.ref.id);
 const timer=setTimeout(()=>aviso('Está tardando en cargar. Comprueba la conexión; los datos aparecerán en cuanto lleguen.'),10000);
-let codigo='';try{codigo=localStorage.getItem('colla_codigo')||''}catch(e){}
+const BASE='colla/main/';
+let fs=null,capsUnsub=null;
 function arrancar(){
- const base='collas/'+codigo+'/';
+ const base=BASE;
  db={doc:p=>({set:o=>setDoc(fDoc(fs,base+p),o),delete:()=>deleteDoc(fDoc(fs,base+p)),onSnapshot:(cb,er)=>fSnap(fDoc(fs,base+p),s=>cb({exists:s.exists(),data:()=>s.data()}),er)}),
-  collection:p=>({onSnapshot:(cb,er)=>fSnap(fCol(fs,base+p),{includeMetadataChanges:false},s=>cb({docs:s.docs.map(x=>({id:x.id,data:()=>x.data()})),metadata:s.metadata}),er)})};
- $('#codTxt').textContent=codigo;
- db.collection('miembros').onSnapshot(s=>{clearTimeout(timer);aviso('');miembros=s.docs.map(x=>({...x.data(),id:sid(x)}));pintarLista();pintarResumen()},e=>{clearTimeout(timer);aviso('No se han podido cargar los miembros. Revisa el código y las reglas de Firestore.')});
+  collection:p=>({onSnapshot:(cb,er)=>fSnap(fCol(fs,base+p),s=>cb({docs:s.docs.map(x=>({id:x.id,data:()=>x.data()})),metadata:s.metadata}),er)})};
+ db.collection('miembros').onSnapshot(s=>{clearTimeout(timer);aviso('');miembros=s.docs.map(x=>({...x.data(),id:sid(x)}));pintarLista();pintarResumen()},e=>{clearTimeout(timer);aviso('No se han podido cargar los miembros. Revisa las reglas de Firestore.')});
  db.doc('config/main').onSnapshot(s=>{if(s.exists){const v=s.data();cfg={...structuredClone(DEF),...v,tramos:Array.isArray(v.tramos)?v.tramos.map(t=>({...t})):DEF.tramos,tallas:Array.isArray(v.tallas)?[...v.tallas]:DEF.tallas,tallasNino:Array.isArray(v.tallasNino)?[...v.tallasNino]:DEF.tallasNino}}if(!$('#fCfg').contains(document.activeElement))pintarAjustes();pintarTodo()});
- db.collection('caps').onSnapshot(s=>{caps=s.docs.map(x=>({...x.data(),id:sid(x)})).sort((a,b)=>(a.creado||0)-(b.creado||0));capsReady=true;pintarCaps();pintarCab();
-  if(!s.metadata.fromCache&&user&&!caps.some(c=>c.id===user.uid))db.doc('caps/'+user.uid).set({nombre:user.displayName||user.email||'Cap',email:user.email||'',creado:Date.now()}).catch(()=>{})});
 }
-$('#codGen').addEventListener('click',()=>{const a='abcdefghjkmnpqrstuvwxyz23456789';let c='sortiu-';for(let k=0;k<8;k++)c+=a[Math.floor(Math.random()*a.length)];$('#codIn').value=c});
-$('#fCod').addEventListener('submit',e=>{e.preventDefault();const c=$('#codIn').value.trim().toLowerCase().replace(/[^a-z0-9-]/g,'');if(c.length<8){$('#codIn').focus();return}
- codigo=c;try{localStorage.setItem('colla_codigo',c)}catch(x){}$('#ovCod').classList.add('hide');aviso('Cargando datos de la colla…');arrancar()});
-$('#codCopiar').addEventListener('click',async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText(codigo);b.textContent='Copiado ✔'}catch(x){b.textContent='No se pudo'}setTimeout(()=>b.textContent='Copiar',2500)});
-$('#codSalir').addEventListener('click',e=>{const b=e.currentTarget;if(b.dataset.arm!=='1'){b.dataset.arm='1';b.textContent='¿Seguro? Pulsa otra vez';return}try{localStorage.removeItem('colla_codigo');localStorage.removeItem('colla_quien')}catch(x){}location.reload()});
-let fs=null;
+function escucharCaps(){if(capsUnsub)return;capsUnsub=fSnap(fCol(fs,BASE+'caps'),s=>{caps=s.docs.map(x=>({...x.data(),id:x.id}));pintarCaps();pintarPicks()},()=>{})}
+function pintarPicks(){$('#picks').innerHTML=CAPS.map(c=>{const t=caps.some(x=>x.id===c.id);return `<button type="button" data-id="${c.id}"${t?' disabled':''}>${esc(c.nombre)}${t?'<br><small>Ya ha entrado</small>':''}</button>`}).join('')}
+$('#picks').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||b.disabled||!user)return;$('#pErr').textContent='Guardando…';
+ const id=b.dataset.id,c=CAPS.find(x=>x.id===id);
+ try{const bt=writeBatch(fs);bt.set(fDoc(fs,BASE+'caps/'+id),{nombre:c.nombre,uid:user.uid,email:user.email||'',creado:Date.now()});bt.set(fDoc(fs,BASE+'uids/'+user.uid),{slot:id});await bt.commit();
+  quien=id;$('#ovPick').classList.add('hide');$('#pErr').textContent='';pintarCab();aviso('Cargando datos de la colla…');arrancar()}
+ catch(x){$('#pErr').textContent='No se ha podido guardar. Puede que ese nombre ya lo haya elegido otra persona.'}});
 if(firebaseConfig.apiKey==='PEGAR_AQUI'){clearTimeout(timer);aviso('Falta pegar la configuración de Firebase en el archivo.')}
 else{try{const app=initializeApp(firebaseConfig);fs=getFirestore(app);const auth=getAuth(app);
  $('#loginLogo').src=document.querySelector('.hero img').src;
- onAuthStateChanged(auth,u=>{clearTimeout(timer);if(!u){user=null;quien=null;aviso('');$('#ovLogin').classList.remove('hide');return}
-  user=u;quien=u.uid;$('#ovLogin').classList.add('hide');pintarCab();if(db)return;if(codigo){aviso('Cargando datos de la colla…');arrancar()}else{aviso('');$('#ovCod').classList.remove('hide')}});
- $('#gBtn').addEventListener('click',()=>{$('#gErr').textContent='';const pr=new GoogleAuthProvider();pr.setCustomParameters({prompt:'select_account'});
+ onAuthStateChanged(auth,async u=>{clearTimeout(timer);if(!u){user=null;quien=null;aviso('');$('#ovLogin').classList.remove('hide');return}
+  user=u;$('#ovLogin').classList.add('hide');if(db)return;escucharCaps();aviso('Comprobando quién eres…');
+  try{const s=await getDoc(fDoc(fs,BASE+'uids/'+u.uid));
+   if(s.exists()){quien=s.data().slot;pintarCab();aviso('Cargando datos de la colla…');arrancar()}
+   else{aviso('');pintarPicks();$('#ovPick').classList.remove('hide')}}
+  catch(e){aviso('No se ha podido comprobar tu cuenta. Revisa las reglas de Firestore.')}});
+$('#gBtn').addEventListener('click',()=>{$('#gErr').textContent='';const pr=new GoogleAuthProvider();pr.setCustomParameters({prompt:'select_account'});
   signInWithPopup(auth,pr).catch(e=>{$('#gErr').textContent=e&&e.code==='auth/unauthorized-domain'?'Falta añadir este dominio en Firebase (Authentication → Configuración → Dominios autorizados).':e&&e.code==='auth/popup-closed-by-user'?'':'No se ha podido entrar con Google. Inténtalo otra vez.'})});
  $('#logout').addEventListener('click',()=>signOut(auth).then(()=>location.reload()));
 }catch(e){clearTimeout(timer);aviso('La configuración de Firebase no es válida.')}}
