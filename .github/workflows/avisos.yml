@@ -2,8 +2,12 @@ name: Avisos Sortiu del Mig
 
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '*/30 * * * *'
   workflow_dispatch:
+
+concurrency:
+  group: avisos
+  cancel-in-progress: false
 
 jobs:
   enviar:
